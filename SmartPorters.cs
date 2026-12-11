@@ -11,8 +11,8 @@ using HarmonyLib;
 
 namespace GK2.SmartPorters
 {
-    [BepInPlugin(Guid, "GK2 Smart Porters", "0.1.0")]
-    public sealed class Plugin : BaseUnityPlugin
+    [BepInPlugin(Guid, "GK2 Smart Porters", "0.2.0")]
+    public sealed partial class Plugin : BaseUnityPlugin
     {
         public const string Guid = "pl.smartporters.gk2";
         private const string ExpectedSha = "7f8170ceee77ca3750aae1532a989f696742ecccb16491090dffb3f52099dfa4";
@@ -33,6 +33,7 @@ namespace GK2.SmartPorters
             self = this;
             enabled = Config.Bind("Ogolne", "Wlaczony", true, "Ogranicza wysylke paczek z fabryki do aktywnych zamowien. Po wylaczeniu: oryginalne zachowanie.");
             diagnostics = Config.Bind("Ogolne", "Diagnostyka", false, "Zapisuje zmiany decyzji o wysylce w logu BepInEx.");
+            stockEnabled = Config.Bind("SmartStock", "Wlaczony", true, "Uzupelnianie drewna do rzeczywistej wolnej pojemnosci magazynu docelowego.");
             try
             {
                 Assembly game = null;
@@ -78,12 +79,13 @@ namespace GK2.SmartPorters
                 RequireMember(zombieSystemType, "zombieOnSceneWgoIds");
                 Type tupleType = currentOrders.ReturnType.GetGenericArguments()[0];
                 RequireMember(tupleType, "Item1");
+                InitializeStock(game, zoneType, wgoType);
                 harmony = new Harmony(Guid);
                 MethodInfo transpiler = typeof(Plugin).GetMethod("LimitStockTranspiler", All);
                 harmony.Patch(take, transpiler: new HarmonyMethod(transpiler));
                 harmony.Patch(fill, transpiler: new HarmonyMethod(transpiler));
                 harmony.Patch(add, prefix: new HarmonyMethod(typeof(Plugin).GetMethod("LimitTransferPrefix", All)));
-                Logger.LogInfo("Smart Porters 0.1.0: aktywny; zgodny SHA256; 3 poprawki Harmony. Stacje: " + FactoryStation + ".");
+                Logger.LogInfo("Smart Porters 0.2.0: aktywny; zgodny SHA256; 3 poprawki Harmony. Smart Stock: " + (stockReady ? "gotowy" : "niedostepny") + ".");
             }
             catch (Exception ex)
             {
@@ -177,7 +179,7 @@ namespace GK2.SmartPorters
 
         public static int CapStock(int stock, object zombie, object need)
         {
-            if (stock <= 0 || enabled == null || !enabled.Value) return stock;
+            if (stock <= 0 || !AnyLimitEnabled()) return stock;
             string id;
             try { id = Read(need, "id") as string; }
             catch (Exception ex) { Report(ex); return 0; }
@@ -187,14 +189,15 @@ namespace GK2.SmartPorters
         // Harmony positional argument __2 is the requested number of items.
         public static void LimitTransferPrefix(object __instance, string __1, ref int __2)
         {
-            if (__2 > 0 && enabled != null && enabled.Value) __2 = Limit(__2, __instance, __1);
+            if (__2 > 0 && AnyLimitEnabled()) __2 = Limit(__2, __instance, __1);
         }
         private static int Limit(int original, object zombie, string id)
         {
             bool scoped;
             try { scoped = IsFactoryPorter(zombie); }
             catch (Exception ex) { Report(ex); return original; } // do not affect unrelated routes
-            if (!scoped) return original;
+            if (!scoped) return LimitWoodStock(original, zombie, id);
+            if (enabled == null || !enabled.Value) return original;
             try
             {
                 if (String.IsNullOrEmpty(id)) return 0;
