@@ -2,8 +2,19 @@
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
 echo GK2 Smart Porters 0.1.0 - kompilacja lokalna
+rem Install from any subfolder of the game, e.g. mody\gk2_zam-wienia-main.
+rem Explicit directory argument (drag and drop) remains supported.
+if /i "%~1"=="/wybierz" goto manualinput
 set "GAME=%~1"
-if not defined GAME set /p "GAME=Podaj pelna sciezke do folderu gry (bez pliku exe): "
+if defined GAME goto validate
+for %%I in ("%~dp0.") do set "GAME=%%~fI"
+:findgame
+if exist "%GAME%\GraveyardKeeper2.exe" if exist "%GAME%\GraveyardKeeper2_Data\Managed\Assembly-CSharp.dll" goto validate
+for %%I in ("%GAME%\..") do set "PARENT=%%~fI"
+if /i "%PARENT%"=="%GAME%" goto notfound
+set "GAME=%PARENT%"
+goto findgame
+:validate
 set "GAME=%GAME:"=%"
 if not exist "%GAME%\GraveyardKeeper2.exe" goto wrongpath
 set "MANAGED=%GAME%\GraveyardKeeper2_Data\Managed"
@@ -33,6 +44,17 @@ echo.
 echo Zbudowano i skopiowano: "%DEST%\GK2.SmartPorters.dll"
 echo Uruchom gre i sprawdz BepInEx\LogOutput.log. Mod jest prototypem.
 goto finish
+:notfound
+echo.
+echo Nie znaleziono folderu gry nad katalogiem instalatora.
+echo Zalecana instalacja: wypakuj ZIP do folderu mody w katalogu gry.
+echo Przyklad: Graveyard Keeper 2\mody\gk2_zam-wienia-main
+echo Mozesz zamknac instalator i przeniesc folder lub podac sciezke recznie.
+:manualinput
+set "GAME="
+set /p "GAME=Podaj pelna sciezke do folderu gry (bez pliku exe): "
+if not defined GAME goto errorend
+goto validate
 :wrongpath
 echo BLAD: nie znaleziono plikow gry w podanym folderze.
 goto errorend
